@@ -77,10 +77,12 @@ def export_nebula_to_graphml(
 
         vertex_count = 0
         for row in result:
-            vid = row.values[0].cast()
-            entity_type = row.values[1].cast() if not row.values[1].is_null() else ''
-            description = row.values[2].cast() if not row.values[2].is_null() else ''
-            source_id = row.values[3].cast() if not row.values[3].is_null() else ''
+            # 将 row 转换为列表以便访问
+            values = list(row)
+            vid = values[0].cast()
+            entity_type = values[1].cast() if not values[1].is_null() else ''
+            description = values[2].cast() if not values[2].is_null() else ''
+            source_id = values[3].cast() if not values[3].is_null() else ''
 
             # 添加节点到 NetworkX 图
             G.add_node(
@@ -114,12 +116,14 @@ def export_nebula_to_graphml(
 
         edge_count = 0
         for row in result:
-            src = row.values[0].cast()
-            dst = row.values[1].cast()
-            weight = row.values[2].cast() if not row.values[2].is_null() else 0.0
-            description = row.values[3].cast() if not row.values[3].is_null() else ''
-            source_id = row.values[4].cast() if not row.values[4].is_null() else ''
-            order_num = row.values[5].cast() if not row.values[5].is_null() else 0
+            # 将 row 转换为列表以便访问
+            values = list(row)
+            src = values[0].cast()
+            dst = values[1].cast()
+            weight = values[2].cast() if not values[2].is_null() else 0.0
+            description = values[3].cast() if not values[3].is_null() else ''
+            source_id = values[4].cast() if not values[4].is_null() else ''
+            order_num = values[5].cast() if not values[5].is_null() else 0
 
             # 添加边到 NetworkX 图
             G.add_edge(
