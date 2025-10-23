@@ -2,7 +2,41 @@
 
 ## 主要修复内容
 
-### 1. **重复 USE 语句问题（关键修复）**
+### 1. **Schema 同步问题（最关键的修复）**
+**原问题：**
+```python
+# 检测到 Schema 存在后立即返回，但实际尚未同步到存储节点
+if tag_name in tags and edge_name in edges:
+    print(f"✅ Schema 已同步完成！")
+    return True
+```
+导致错误：
+- `SemanticError: No schema found for 'entity'`
+- `EdgeNotFound: EdgeName 'relation'`
+
+**修复方案：**
+```python
+# 1. 检测到 Schema 后，额外等待 10 秒确保同步到存储节点
+if tag_name in tags and edge_name in edges:
+    print(f"✅ Schema 已在元数据中找到！")
+    print(f"⏳ 额外等待 {extra_wait}s 以确保同步到所有存储节点...")
+    time.sleep(extra_wait)
+
+    # 2. 验证 Schema 是否真的可用
+    desc_tag = session.execute(f"DESCRIBE TAG {tag_name};")
+    desc_edge = session.execute(f"DESCRIBE EDGE {edge_name};")
+
+    if desc_tag.is_succeeded() and desc_edge.is_succeeded():
+        print(f"✅ Schema 已完全同步并可用！")
+        return True
+```
+
+**为什么需要额外等待：**
+- Nebula Graph 是分布式系统，Schema 创建后需要时间同步到所有存储节点
+- `SHOW TAGS/EDGES` 只显示元数据，不代表存储节点已准备好
+- 建议等待时间：6-15 秒（取决于集群规模）
+
+### 2. **重复 USE 语句问题**
 **原问题：**
 ```python
 # 每次插入都执行 USE，会导致性能问题和潜在错误
@@ -21,7 +55,7 @@ session.execute(f'USE {SPACE_NAME};')
 ngql = f'INSERT VERTEX entity(...) VALUES ...;'
 ```
 
-### 2. **字符转义不完善**
+### 3. **字符转义不完善**
 **原问题：**
 ```python
 # 只替换双引号为单引号，可能导致语法错误
@@ -40,7 +74,7 @@ def escape_string(s: str) -> str:
     return s
 ```
 
-### 3. **批量插入提升性能**
+### 4. **批量插入提升性能**
 **原问题：**
 ```python
 # 逐条插入，性能差
@@ -61,7 +95,7 @@ def batch_insert_vertices(session, vertices_data, batch_size=100):
         session.execute(ngql)  # 一次插入多条
 ```
 
-### 4. **VID 长度问题**
+### 5. **VID 长度问题**
 **原问题：**
 ```python
 # FIXED_STRING(100) 对中文字符可能不够
@@ -74,7 +108,7 @@ vid_type=FIXED_STRING(100)
 vid_type=FIXED_STRING(256)
 ```
 
-### 5. **改进的错误处理和日志**
+### 6. **改进的错误处理和日志**
 - 添加了详细的进度提示
 - 统计成功/失败数量
 - 更友好的错误信息
@@ -143,19 +177,44 @@ session_pool = SessionPool("root", "nebula", SPACE_NAME, [(NEBULA_HOST, NEBULA_P
 
 ## 常见问题
 
-### Q1: 出现 "SemanticError: Space not found" 错误
+### Q1: 出现 Schema 相关错误（最常见）
+**错误信息：**
+- `SemanticError: No schema found for 'entity'`
+- `EdgeNotFound: EdgeName 'relation'`
+
+**原因：** Schema 尚未完全同步到所有存储节点
+
+**解决方案：**
+1. **已修复**：最新版本的脚本已经包含了 10 秒的额外等待时间
+2. **如果仍然出错**：可以在脚本中增加 `extra_wait` 参数：
+   ```python
+   # 在调用 wait_for_schema 时增加等待时间
+   wait_for_schema(session, SPACE_NAME, "entity", "relation", timeout=60, extra_wait=15)
+   ```
+3. **临时方案**：在 Schema 创建后手动增加等待时间：
+   ```python
+   print("✅ Schema 创建成功！")
+   print("⏳ 等待 15 秒以确保同步...")
+   time.sleep(15)  # 额外等待
+   ```
+
+**预防措施：**
+- 对于大型集群，建议 `extra_wait` 设置为 15-20 秒
+- 对于单机部署，10 秒通常足够
+
+### Q2: 出现 "SemanticError: Space not found" 错误
 **原因：** Space 尚未同步完成
 **解决：** 增加 `wait_for_space` 的超时时间
 
-### Q2: 中文字符显示乱码
+### Q3: 中文字符显示乱码
 **原因：** 文件编码问题
 **解决：** 确保 GraphML 文件使用 UTF-8 编码
 
-### Q3: 批量插入部分失败
+### Q4: 批量插入部分失败
 **原因：** 可能包含重复的 VID 或无效字符
 **解决：** 检查失败批次的数据，使用 `escape_string` 函数
 
-### Q4: 插入速度慢
+### Q5: 插入速度慢
 **原因：** 批量大小太小或网络延迟
 **解决：** 增加 `BATCH_SIZE` 或检查网络连接
 
@@ -180,7 +239,9 @@ GraphML 数据导入 Nebula Graph
 🏗️  创建 Schema（TAG 和 EDGE）...
 ✅ Schema 创建成功！
 ⏳ 等待 Schema 同步（TAG=entity, EDGE=relation）...
-✅ Schema 已同步完成！
+✅ Schema 已在元数据中找到！
+⏳ 额外等待 10s 以确保同步到所有存储节点...
+✅ Schema 已完全同步并可用！
 
 📊 准备数据...
 

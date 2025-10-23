@@ -54,8 +54,18 @@ def wait_for_space(session, space_name: str, timeout: int = 30):
     return False
 
 
-def wait_for_schema(session, space_name: str, tag_name: str, edge_name: str, timeout: int = 30):
-    """等待 Nebula 的 TAG/EDGE schema 同步"""
+def wait_for_schema(session, space_name: str, tag_name: str, edge_name: str, timeout: int = 30, extra_wait: int = 10):
+    """
+    等待 Nebula 的 TAG/EDGE schema 同步
+
+    Args:
+        session: Nebula session
+        space_name: 空间名称
+        tag_name: TAG 名称
+        edge_name: EDGE 名称
+        timeout: 最大等待时间（秒）
+        extra_wait: Schema 检测成功后的额外等待时间（秒），确保完全同步到存储节点
+    """
     print(f"⏳ 等待 Schema 同步（TAG={tag_name}, EDGE={edge_name}）...")
 
     for i in range(timeout):
@@ -72,8 +82,19 @@ def wait_for_schema(session, space_name: str, tag_name: str, edge_name: str, tim
         edges = parse_rows(edge_res) if edge_res.is_succeeded() else []
 
         if tag_name in tags and edge_name in edges:
-            print(f"✅ Schema 已同步完成！")
-            return True
+            print(f"✅ Schema 已在元数据中找到！")
+            print(f"⏳ 额外等待 {extra_wait}s 以确保同步到所有存储节点...")
+            time.sleep(extra_wait)
+
+            # 验证 Schema 是否真的可用，尝试执行 DESCRIBE
+            desc_tag = session.execute(f"DESCRIBE TAG {tag_name};")
+            desc_edge = session.execute(f"DESCRIBE EDGE {edge_name};")
+
+            if desc_tag.is_succeeded() and desc_edge.is_succeeded():
+                print(f"✅ Schema 已完全同步并可用！")
+                return True
+            else:
+                print(f"⚠️  Schema 尚未完全同步，继续等待...")
 
         time.sleep(1)
         if (i + 1) % 5 == 0:
